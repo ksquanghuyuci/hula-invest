@@ -106,6 +106,10 @@ function show(d){
  if(s){const r=sl*d.a[j],lot=Math.floor($('eq').value*$('risk').value/100/(r/P*10)*100)/100;
   t+=`<br>Giá tham chiếu ${price.toFixed(5)}<br>Cắt lỗ ${(price-s*r).toFixed(5)} (${(r/P).toFixed(0)} pip)<br>Chốt lời ${(price+s*r*rr).toFixed(5)}<br>${lot>=.01?'Khối lượng '+lot.toFixed(2)+' lot':'Vốn quá nhỏ cho mức rủi ro này, không nên vào lệnh'}<br>Giữ tối đa 4 ngày giao dịch, đóng trước 02:00 sáng thứ Bảy (giờ Việt Nam).`}
  if(!d.news.some(n=>n>Date.now()))t+='<br><b class="dn">Chưa nhập tin sắp tới, bộ lọc tin chưa đầy đủ.</b>';
+ if(!s&&trend!=='đi ngang'){const side=trend==='tăng'?1:-1,r15=d.r[i];
+  if(side>0?r15<40:r15>60){let u=0,v=0;for(let k=1;k<=i;k++){const m=B[k].c-B[k-1].c;u+=(Math.max(m,0)-u)/14;v+=(Math.max(-m,0)-v)/14}
+   const lv=B[i].c+side*13*(side>0?2*v/3-u:2*u/3-v);$('sig').textContent=side>0?'Canh mua':'Canh bán';
+   t+=`<br>Chờ nến M15 đóng cửa từ ${lv.toFixed(5)} ${side>0?'trở lên':'trở xuống'}, trong giờ giao dịch và ngoài giờ tin.`}}
  $('why').innerHTML=t;
  const cv=$('cv'),g=cv.getContext('2d'),W=cv.width=cv.clientWidth*2,h=cv.height=400,v=B.slice(-200).map(x=>x.c),mn=Math.min(...v),mx=Math.max(...v);
  g.strokeStyle=getComputedStyle(document.body).color;g.lineWidth=3;g.beginPath();
