@@ -19,134 +19,88 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,t
 canvas{width:100%;height:200px}
 </style></head><body><main>
 <h1>Hula Invest</h1>
-<section><div id="sig">Chưa có dữ liệu</div><div id="why">Tải dữ liệu để xem xu hướng và điểm vào lệnh.</div><canvas id="cv"></canvas></section>
-<section><h2>Dữ liệu M15</h2>
-<label>API key Twelve Data<input id="key" type="password"></label>
-<button id="load">Tải dữ liệu mới nhất</button>
-<label style="margin-top:10px">Hoặc chọn file CSV M15 (MT4/MT5)<input id="csv" type="file" accept=".csv,.txt"></label>
-<label>Múi giờ của file CSV (GMT+)<input id="tz" type="number" value="2"></label>
-<div id="st" role="status"></div></section>
-<section><h2>Lịch tin mạnh</h2><label>Mỗi dòng một tin, giờ Việt Nam, dạng 2027-01-15 20:30 CPI Mỹ<textarea id="news" rows="5" style="width:100%;font:inherit;font-size:16px;background:var(--card);color:var(--ink)"></textarea></label><div>Không mở lệnh từ 4 giờ trước đến 1 giờ sau mỗi tin. Ngày thứ Sáu đầu tháng (thường có NFP) được chặn sẵn.</div></section>
-<section><h2>Quản lý vốn và quy tắc</h2><div class="g">
-<label>Vốn (USD)<input id="eq" type="number" value="1000"></label>
-<label>Rủi ro mỗi lệnh (%)<input id="risk" type="number" value="1" step="0.25"></label>
-<label>SL (× ATR H4)<input id="sl" type="number" value="1.5" step="0.1"></label>
-<label>TP (× SL)<input id="rr" type="number" value="1" step="0.1"></label>
-<label>Spread + phí (pip)<input id="cost" type="number" value="1.2" step="0.1"></label>
-</div><button id="run">Kiểm thử lại</button><button id="opt">Tìm thông số tốt hơn</button></section>
-<section><h2>Kết quả kiểm thử</h2><div id="res">Chưa chạy.</div></section>
-<section>Ứng dụng không tự tải tin. Cập nhật CPI Mỹ, NFP, họp Fed và ECB vào ô lịch tin mỗi tuần. Đây là công cụ hỗ trợ, không phải lời khuyên đầu tư.</section>
+<section><div id="sig">Chưa có dữ liệu</div><div id="why"></div><canvas id="cv"></canvas></section>
+<section><h2>Tỷ lệ thắng trong quá khứ</h2><div id="res">Chưa có.</div></section>
+<section><h2>Cài đặt</h2><div class="g">
+<label>Khối lượng (lot)<select id="lot" style="width:100%;font:inherit;font-size:16px;padding:9px;background:var(--card);color:var(--ink)"><option>0.01</option><option>0.1</option></select></label>
+<label>TP (× SL)<input id="rr" type="number" value="1.5" step="0.1"></label>
+<label>Spread + phí (pip)<input id="cost" type="number" value="1.2" step="0.1"></label></div>
+<label id="kl">API key Twelve Data<input id="key" type="password"></label><button id="chg" hidden>Đổi API key</button>
+<button id="load">Cập nhật tín hiệu</button><div id="st" role="status"></div></section>
+<section>Giờ giao dịch 14:00–00:00 (GMT+7), thứ Sáu dừng mở lệnh lúc 19:00 và đóng lệnh trước 02:00 thứ Bảy. Công cụ hỗ trợ, không phải lời khuyên đầu tư.</section>
 </main>
 <script>
-const $=id=>document.getElementById(id),P=.0001,HOLD=384;
-let B=[];
-try{$('key').value=localStorage.getItem('tdkey')||''}catch(e){}
-const ema=(a,n)=>{let k=2/(n+1),v=a[0];return a.map(x=>v+=k*(x-v))};
-function rsi(c,n=14){let u=0,d=0;return c.map((x,i)=>{if(!i)return 50;const m=x-c[i-1];u+=(Math.max(m,0)-u)/n;d+=(Math.max(-m,0)-d)/n;return d?100-100/(1+u/d):100})}
-function atr(b,n=14){let v=b[0].h-b[0].l;return b.map((x,i)=>{const p=i?b[i-1].c:x.o;return v+=(Math.max(x.h-x.l,Math.abs(x.h-p),Math.abs(x.l-p))-v)/n})}
-try{$('news').value=localStorage.getItem('news')||''}catch(e){}
-$('news').onchange=()=>{try{localStorage.setItem('news',$('news').value)}catch(e){}if(B.length>=3000)report()};
-const newsTimes=()=>[...$('news').value.matchAll(/(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/g)].map(m=>Date.UTC(m[1],m[2]-1,m[3],m[4]-7,m[5]));
-function blocked(t,news){const x=new Date(t),day=x.getUTCDay();
- if(day===5&&(x.getUTCHours()>=12||x.getUTCDate()<=7))return true;
- return news.some(n=>t>=n-144e5&&t<=n+36e5)}
-function prep(){
- const H=[],map=[];
- B.forEach(x=>{const k=Math.floor(x.t/144e5);let h=H[H.length-1];
-  if(!h||h.k!==k)H.push(h={k,o:x.o,h:x.h,l:x.l,c:x.c});else{h.h=Math.max(h.h,x.h);h.l=Math.min(h.l,x.l);h.c=x.c}
-  map.push(H.length-2)}); // chỉ dùng nến H4 đã đóng
- const hc=H.map(h=>h.c),c=B.map(x=>x.c);
- return{news:newsTimes(),H,map,f:ema(hc,20),s:ema(hc,50),a:atr(H),r:rsi(c),e:ema(c,20)}
+const P=.0001,BUF=2,HOLD=384;
+function tf(sec){return{sec,k:null,cur:null,b:[],hi:[],lo:[],ema:0,atr:0,
+ add(x){const k=Math.floor(x.t/sec);if(k!==this.k){if(this.cur)this.close(this.cur);this.k=k;this.cur=[x.h,x.l,x.c]}else this.cur=[Math.max(this.cur[0],x.h),Math.min(this.cur[1],x.l),x.c]},
+ close(x){const[h,l,c]=x,n=this.b.length,p=n?this.b[n-1][2]:c,tr=Math.max(h-l,Math.abs(h-p),Math.abs(l-p));
+  this.ema=n?this.ema+2/51*(c-this.ema):c;this.atr=n?this.atr+(tr-this.atr)/14:tr;this.b.push(x);
+  if(this.b.length>=5){const w=this.b.slice(-5);if(w[2][0]===Math.max(...w.map(y=>y[0])))this.hi=[...this.hi,w[2][0]].slice(-2);if(w[2][1]===Math.min(...w.map(y=>y[1])))this.lo=[...this.lo,w[2][1]].slice(-2)}},
+ trend(){if(this.b.length<60||this.hi.length<2||this.lo.length<2)return 0;const[a,b]=this.hi,[c,d]=this.lo,z=this.b[this.b.length-1][2];return b>a&&d>c&&z>this.ema?1:b<a&&d<c&&z<this.ema?-1:0}}}
+function reversal(B,i,s){
+ const[a,b,c]=B.slice(i-2,i+1),low=x=>s>0?x.l:-x.h,body=x=>s*(x.c-x.o),b0=body(a),b1=body(b);
+ return body(c)>0&&((b1<0&&s*c.c>s*(b.o+b.c)/2)||(b1<0&&Math.abs(low(c)-low(b))<=P)||(b0<0&&Math.abs(b1)<=.5*Math.abs(b0)&&s*c.c>s*(a.o+a.c)/2))}
+function analyze(B){
+ const h1=tf(36e5),sigs={},st={1:[0,0,0,0],'-1':[0,0,0,0]};let a=0,mh=null,ml=null;
+ B.forEach((x,i)=>{h1.add(x);a=i?a+(x.h-x.l-a)/14:x.h-x.l;
+  if(i>=6){const w=B.slice(i-6,i+1),m=B[i-3];if(m.h===Math.max(...w.map(y=>y.h)))mh=m.h;if(m.l===Math.min(...w.map(y=>y.l)))ml=m.l}
+  if(!i||mh===null||ml===null)return;
+  const t1=h1.trend(),q=B[i-1];
+  for(const s of[1,-1]){
+   const O=s*x.o,C=s*x.c,H=s>0?x.h:-x.l,L=s>0?x.l:-x.h,pH=s>0?q.h:-q.l,v=st[s],ok=t1===s;v[3]++;
+   if(v[0]===0){const level=s>0?mh:-ml;
+    if(ok&&C<level)for(const p of[h1.lo[1],h1.hi[1]]){const z=s*p;if(z-.25*h1.atr<=L&&L<=z+.5*h1.atr){st[s]=[1,L,level,0];break}}}
+   else if(!ok||C<v[1]||v[3]>(v[0]===1?96:48))st[s]=[0,0,0,0];
+   else if(v[0]===1){v[1]=Math.min(v[1],L);if(C>v[2]){v[0]=2;v[3]=0}}
+   else{const body=C-O,conf=body>0&&(C>pH||(C>Math.max(s*q.o,s*q.c)&&O<=Math.min(s*q.o,s*q.c)+P/10)||Math.min(O,C)-L>=2*body||reversal(B,i,s));
+    v[1]=Math.min(v[1],L);
+    if(L<=v[2]+.3*a&&C>v[2]-.5*a&&conf){const sl=v[1]-BUF*P;if(C-sl>=8*P&&C-sl<=60*P)sigs[i]=[s,s*sl];st[s]=[0,0,0,0]}}
+  }
+ });
+ return{sigs,st,a,t1:h1.trend()}
 }
-function signal(d,i){
- const j=d.map[i];if(j<60||blocked(B[i].t+9e5,d.news))return 0;
- const c=B[i].c,hour=new Date(B[i].t).getUTCHours();if(hour<7||hour>=17)return 0;
- const up=d.f[j]>d.s[j]&&d.H[j].c>d.s[j]&&d.s[j]>d.s[j-5];
- const dn=d.f[j]<d.s[j]&&d.H[j].c<d.s[j]&&d.s[j]<d.s[j-5];
- if(up&&d.r[i-1]<40&&d.r[i]>=40&&c>B[i].o)return 1;
- if(dn&&d.r[i-1]>60&&d.r[i]<=60&&c<B[i].o)return -1;
- return 0;
-}
-function test(d,from,to,sl,rr,cost){
- const T=[];
- for(let i=from;i<to-1;i++){
-  const s=signal(d,i);if(!s)continue;
-  const e=B[i+1].o,risk=sl*d.a[d.map[i]],SL=e-s*risk,TP=e+s*risk*rr;let exit=null,k=i+1;
-  for(;k<to&&k<=i+HOLD;k++){const x=B[k],w=new Date(x.t);
-   if(w.getUTCDay()===5&&w.getUTCHours()>=19){exit=x.o;break} // đóng trước cuối tuần
-   if(s>0?x.l<=SL:x.h>=SL){exit=s>0?Math.min(SL,x.o):Math.max(SL,x.o);break} // chạm cả hai: tính là thua
-   if(s>0?x.h>=TP:x.l<=TP){exit=TP;break}}
-  if(exit===null){if(k>=to)break;k=i+HOLD;exit=B[k].c}
-  T.push((s*(exit-e)-cost*P)/risk);i=k;
- }
- return T;
-}
-function stats(T){
- const n=T.length,w=T.filter(x=>x>0).length,p=n?w/n:0,z=1.96;
- let eq=0,pk=0,dd=0,g=0,l=0;T.forEach(x=>{eq+=x;pk=Math.max(pk,eq);dd=Math.max(dd,pk-eq);x>0?g+=x:l-=x});
- const low=n?(p+z*z/2/n-z*Math.sqrt(p*(1-p)/n+z*z/4/n/n))/(1+z*z/n):0;
- return{n,p,low,ex:n?eq/n:0,pf:l?g/l:0,dd}
-}
-const cfg=()=>[+$('sl').value,+$('rr').value,+$('cost').value];
+const tradable=t=>{const x=new Date(t),h=x.getUTCHours();return h>=7&&h<17&&!(x.getUTCDay()===5&&h>=12)};
+const $=id=>document.getElementById(id);let B=[];
+const get=k=>{try{return localStorage.getItem(k)}catch(e){return null}},put=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+$('key').value=get('tdkey')||'';$('lot').value=get('lot')||'0.01';
+const usd=pip=>pip*10*$('lot').value;
+function line(d,side){
+ const rr=+$('rr').value,cost=+$('cost').value,res=[];let free=0;
+ for(const i of Object.keys(d.sigs).map(Number)){const[s,sl]=d.sigs[i];if(s!==side||i<free||i+1>=B.length||!tradable(B[i].t))continue;
+  const e=B[i+1].o,risk=s*(e-sl);if(risk<=0)continue;const tp=e+s*risk*rr;let out=null,k=i+1;
+  for(;k<B.length&&k<=i+HOLD;k++){const x=B[k],w=new Date(x.t);
+   if(w.getUTCDay()===5&&w.getUTCHours()>=19)out=x.o;else if(s>0?x.l<=sl:x.h>=sl)out=s>0?Math.min(sl,x.o):Math.max(sl,x.o);else if(s>0?x.h>=tp:x.l<=tp)out=tp;
+   if(out!==null)break}
+  if(out===null){if(k>=B.length)break;k=i+HOLD;out=B[k].c}
+  res.push(s*(out-e)/P-cost);free=k+1}
+ const name=side>0?'MUA':'BÁN',n=res.length;if(!n)return`Lệnh ${name}: chưa có lệnh tương tự.`;
+ const w=res.filter(p=>p>0).length,avg=usd(res.reduce((a,b)=>a+b,0)/n);
+ return`Lệnh ${name}: thắng <b>${Math.round(w/n*100)}%</b> (${w}/${n}), TB <b class="${avg>0?'up':'dn'}">${avg>0?'lãi':'lỗ'} ${Math.abs(avg).toFixed(2)} USD</b>/lệnh${n<30?' (quá ít lệnh để tin)':''}.`}
 function report(){
- const d=prep(),cut=Math.floor(B.length*.7),a=stats(test(d,0,cut,...cfg())),b=stats(test(d,cut,B.length,...cfg()));
- const row=(t,f)=>`<tr><td>${t}</td><td>${f(a)}</td><td>${f(b)}</td></tr>`;
- const pass=b.n>=30&&b.p>=.75&&b.ex>0;
- $('res').innerHTML=`<table><tr><th></th><th>70% đầu</th><th>30% sau</th></tr>`+
- row('Số lệnh',s=>s.n)+row('Tỷ lệ thắng',s=>(s.p*100).toFixed(1)+'%')+row('Cận dưới tin cậy 95%',s=>(s.low*100).toFixed(1)+'%')+
- row('Lãi TB mỗi lệnh (R)',s=>s.ex.toFixed(2))+row('Hệ số lợi nhuận',s=>s.pf.toFixed(2))+row('Sụt giảm tối đa (R)',s=>s.dd.toFixed(1))+
- `</table><p class="${pass?'up':'dn'}"><b>${pass?'Đạt mốc 75% trên dữ liệu 30% sau.':'Chưa đạt: cần thắng từ 75%, có lãi và ít nhất 30 lệnh ở cột 30% sau.'}</b></p>`;
- show(d);
-}
-function show(d){
- const i=B.length-2,j=d.map[i],s=signal(d,i),[sl,rr]=cfg(),price=B[B.length-1].c;
- const trend=d.f[j]>d.s[j]&&d.H[j].c>d.s[j]?'tăng':d.f[j]<d.s[j]&&d.H[j].c<d.s[j]?'giảm':'đi ngang';
- $('sig').textContent=s>0?'Mua':s<0?'Bán':'Đứng ngoài';$('sig').className=s>0?'up':s<0?'dn':'';
- let t=`Xu hướng H4: ${trend}. RSI M15: ${d.r[i].toFixed(0)}. Nến M15 đã đóng lúc ${new Date(B[i].t+9e5).toLocaleString('vi-VN')}.`;
- if(s){const r=sl*d.a[j],lot=Math.floor($('eq').value*$('risk').value/100/(r/P*10)*100)/100;
-  t+=`<br>Giá tham chiếu ${price.toFixed(5)}<br>Cắt lỗ ${(price-s*r).toFixed(5)} (${(r/P).toFixed(0)} pip)<br>Chốt lời ${(price+s*r*rr).toFixed(5)}<br>${lot>=.01?'Khối lượng '+lot.toFixed(2)+' lot':'Vốn quá nhỏ cho mức rủi ro này, không nên vào lệnh'}<br>Giữ tối đa 4 ngày giao dịch, đóng trước 02:00 sáng thứ Bảy (giờ Việt Nam).`}
- if(!d.news.some(n=>n>Date.now()))t+='<br><b class="dn">Chưa nhập tin sắp tới, bộ lọc tin chưa đầy đủ.</b>';
- if(!s&&trend!=='đi ngang'){const side=trend==='tăng'?1:-1,r15=d.r[i];
-  if(side>0?r15<40:r15>60){let u=0,v=0;for(let k=1;k<=i;k++){const m=B[k].c-B[k-1].c;u+=(Math.max(m,0)-u)/14;v+=(Math.max(-m,0)-v)/14}
-   const lv=B[i].c+side*13*(side>0?2*v/3-u:2*u/3-v);$('sig').textContent=side>0?'Canh mua':'Canh bán';
-   t+=`<br>Chờ nến M15 đóng cửa từ ${lv.toFixed(5)} ${side>0?'trở lên':'trở xuống'}, trong giờ giao dịch và ngoài giờ tin.`}}
- $('why').innerHTML=t;
- const cv=$('cv'),g=cv.getContext('2d'),W=cv.width=cv.clientWidth*2,h=cv.height=400,v=B.slice(-200).map(x=>x.c),mn=Math.min(...v),mx=Math.max(...v);
- g.strokeStyle=getComputedStyle(document.body).color;g.lineWidth=3;g.beginPath();
- v.forEach((y,k)=>g.lineTo(k/(v.length-1)*W,h-10-(y-mn)/(mx-mn||1)*(h-20)));g.stroke();
-}
-function ready(src){
- if(B.length<3000){$('st').textContent=`Chỉ có ${B.length} nến, cần ít nhất 3.000.`;return}
- $('st').textContent=`${src}: ${B.length} nến, từ ${new Date(B[0].t).toLocaleDateString('vi-VN')} đến ${new Date(B[B.length-1].t).toLocaleDateString('vi-VN')}.`;report();
-}
+ const d=analyze(B),i=B.length-1,x=B[i],rr=+$('rr').value,nm=v=>v>0?'tăng':v<0?'giảm':'chưa rõ';
+ $('res').innerHTML=line(d,1)+'<br>'+line(d,-1);
+ let title='Đứng ngoài',cls='',t=`H1: ${nm(d.t1)}. Nến M15 đóng lúc ${new Date(x.t+9e5).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})} (GMT+7).`;
+ const g=d.sigs[i];
+ if(g&&tradable(x.t)){const[s,sl]=g,pip=Math.abs(x.c-sl)/P;title=s>0?'Mua':'Bán';cls=s>0?'up':'dn';
+  t+=`<br>${line(d,s)}<br>Giá tham chiếu ${x.c.toFixed(5)}<br>Cắt lỗ ${sl.toFixed(5)} (mất ${usd(pip).toFixed(2)} USD)<br>Chốt lời ${(x.c+s*pip*P*rr).toFixed(5)} (được ${usd(pip*rr).toFixed(2)} USD)`}
+ else for(const s of[1,-1]){const[step,,level]=d.st[s];if(!step||!tradable(x.t+9e5))continue;const p=s*level;title=s>0?'Canh mua':'Canh bán';
+  t+='<br>'+(step===1?`Chờ nến M15 đóng ${s>0?'trên':'dưới'} ${p.toFixed(5)}.`:`Chờ giá hồi về ${(p-.3*d.a).toFixed(5)} - ${(p+.3*d.a).toFixed(5)} rồi có nến xác nhận.`)+'<br>'+line(d,s)}
+ $('sig').textContent=title;$('sig').className=cls;$('why').innerHTML=t;
+ const cv=$('cv'),c=cv.getContext('2d'),W=cv.width=cv.clientWidth*2,h=cv.height=400,v=B.slice(-200).map(y=>y.c),mn=Math.min(...v),mx=Math.max(...v);
+ c.strokeStyle=getComputedStyle(document.body).color;c.lineWidth=3;c.beginPath();v.forEach((y,k)=>c.lineTo(k/(v.length-1)*W,h-10-(y-mn)/(mx-mn||1)*(h-20)));c.stroke()}
+function hideKey(){$('kl').hidden=true;$('chg').hidden=false}
+$('chg').onclick=()=>{$('kl').hidden=false;$('chg').hidden=true;$('key').value=''};
 $('load').onclick=async()=>{
  const key=$('key').value.trim();if(!key){$('st').textContent='Nhập API key trước.';return}
- try{localStorage.setItem('tdkey',key)}catch(e){}
  const all=new Map();let end='';
- try{for(let p=0;p<6;p++){
-  $('st').textContent=`Đang tải phần ${p+1}/6…`;
+ try{for(let p=0;p<6;p++){$('st').textContent=`Đang tải phần ${p+1}/6…`;
   const j=await(await fetch(`https://api.twelvedata.com/time_series?symbol=EUR/USD&interval=15min&outputsize=5000&timezone=UTC&apikey=${encodeURIComponent(key)}${end}`)).json();
   if(!j.values){if(all.size)break;throw Error(j.message||'Không có dữ liệu')}
-  j.values.forEach(v=>{const t=Date.parse(v.datetime.replace(' ','T')+'Z');all.set(t,{t,o:+v.open,h:+v.high,l:+v.low,c:+v.close})});
-  end='&end_date='+encodeURIComponent(j.values[j.values.length-1].datetime);
- }B=[...all.values()].sort((a,b)=>a.t-b.t);ready('Twelve Data')}
- catch(e){$('st').textContent='Không tải được: '+e.message+'. Kiểm tra key, mạng, hoặc dùng file CSV.'}
-};
-$('csv').onchange=async e=>{
- const text=await e.target.files[0].text(),off=$('tz').value*36e5,out=[];
- text.split(/\r?\n/).forEach(line=>{
-  const m=line.match(/^"?(\d{4})[.\-\/](\d\d)[.\-\/](\d\d)[ T\t,;]+(\d\d):(\d\d)(?::\d\d)?"?[\t,; ]+([\d.]+)[\t,; ]+([\d.]+)[\t,; ]+([\d.]+)[\t,; ]+([\d.]+)/);
-  if(m)out.push({t:Date.UTC(m[1],m[2]-1,m[3],m[4],m[5])-off,o:+m[6],h:+m[7],l:+m[8],c:+m[9]})});
- B=out.sort((a,b)=>a.t-b.t);ready('CSV');
-};
-$('run').onclick=()=>B.length>=3000?report():$('st').textContent='Tải dữ liệu trước.';
-$('opt').onclick=()=>{
- if(B.length<3000){$('st').textContent='Tải dữ liệu trước.';return}
- const d=prep(),cut=Math.floor(B.length*.7);let best;
- for(const sl of[1,1.5,2,2.5])for(const rr of[.5,.7,1,1.3,1.6,2]){
-  const s=stats(test(d,0,cut,sl,rr,+$('cost').value));
-  if(s.n>=30&&s.ex>0){const score=s.ex*Math.sqrt(s.n);if(!best||score>best.score)best={sl,rr,score}}}
- if(!best){$('res').textContent='Không có bộ thông số nào có lãi với từ 30 lệnh trên 70% dữ liệu đầu. Không nên giao dịch theo quy tắc này.';return}
- $('sl').value=best.sl;$('rr').value=best.rr;report();
-};
+  j.values.forEach(v=>{const t=Date.parse(v.datetime.replace(' ','T')+'Z');if(t+9e5<=Date.now())all.set(t,{t,o:+v.open,h:+v.high,l:+v.low,c:+v.close})});
+  end='&end_date='+encodeURIComponent(j.values[j.values.length-1].datetime)}
+  put('tdkey',key);hideKey();B=[...all.values()].sort((a,b)=>a.t-b.t);
+  $('st').textContent=`Đã tải ${B.length} nến.`;report()}
+ catch(e){$('st').textContent='Không tải được: '+e.message}};
+for(const id of['lot','rr','cost'])$(id).onchange=()=>{put('lot',$('lot').value);if(B.length)report()};
+if($('key').value){hideKey();$('load').click()}
 </script></body></html>
